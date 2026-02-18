@@ -1,0 +1,63 @@
+name: RDP Setup
+on: workflow_dispatch
+
+jobs:
+  rdp:
+    runs-on: windows-2022
+    steps:
+    - name: Download and Install ngrok
+      run: |
+        try {
+          Invoke-WebRequest -Uri https://bin.equinox.io/c/bNyj1mQVY4c/ngrok-v3-stable-windows-amd64.zip -OutFile ngrok.zip
+          Expand-Archive ngrok.zip
+          Move-Item ngrok.exe C:\ngrok.exe
+          C:\ngrok.exe authtoken YOUR_NGROK_AUTH_TOKEN
+          Write-Host "Ngrok installed and authenticated."
+        } catch {
+          Write-Error "Failed to install ngrok: $_"
+          exit 1
+        }
+
+    - name: Enable RDP
+      run: |
+        try {
+          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name "fDenyTSConnections" -Value 0
+          Enable-NetFirewallRule -DisplayGroup "Remote Desktop"
+          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -Name "UserAuthentication" -Value 1
+          Write-Host "RDP enabled."
+        } catch {
+          Write-Error "Failed to enable RDP: $_"
+          exit 1
+        }
+
+    - name: Create RDP User
+      run: |
+        try {
+          $Password = ConvertTo-SecureString "YourSecurePassword123!" -AsPlainText -Force
+          New-LocalUser -Name "rdpuser" -Password $Password -FullName "RDP User" -Description "RDP Access User"
+          Add-LocalGroupMember -Group "Administrators" -Member "rdpuser"
+          Write-Host "RDP user created."
+        } catch {
+          Write-Error "Failed to create user: $_"
+          exit 1
+        }
+
+    - name: Start ngrok Tunnel
+      run: |
+        try {
+          Start-Process -FilePath "C:\ngrok.exe" -ArgumentList "tcp 3389" -NoNewWindow
+          Start-Sleep -Seconds 10
+          $response = Invoke-WebRequest -Uri http://localhost:4040/api/tunnels -Method GET
+          $tunnels = $response.Content | ConvertFrom-Json
+          $ngrokUrl = $tunnels.tunnels[0].public_url
+          Write-Host "RDP Tunnel URL: $ngrokUrl"
+          Write-Host "Connect using RDP client with username 'rdpuser' and password 'YourSecurePassword123!'"
+        } catch {
+          Write-Error "Failed to start tunnel: $_"
+          exit 1
+        }
+
+    - name: Keep Alive
+      run: |
+        Write-Host "VM is running. Workflow will timeout in ~6 hours."
+        while ($true) { Start-Sleep -Seconds 300; Write-Host "Still alive..." }
